@@ -138,6 +138,12 @@ python3 -m unittest discover -s tests -v
 ## Design notes
 
 - Source filenames carry no business meaning; date partitioning is expressed in the S3 key prefix.
+- **Event payload:** Each JSONL line is one ecommerce event object with `event_id` (UUID), `event_type` (`order_placed`, `payment_authorized`, `item_shipped`, or `return_requested`), `event_timestamp` (UTC ISO 8601), `product_id` (SKU-like string), `quantity` (positive integer), `sales_channel` (`web`, `mobile_app`, or `marketplace`), and `details` (variable random text). The DAG validates these required fields and allowed event/channel values before loading a record. For example:
+
+  ```json
+  {"event_id":"a9f39d26-924a-4e98-8d23-9222a3ed2ccf","event_type":"order_placed","event_timestamp":"2026-11-26T12:34:56Z","product_id":"sku_48321","quantity":2,"sales_channel":"web","details":"Sample event details"}
+  ```
+
 - **File construction and size:** `build_file` creates eight ecommerce event records, serializes them as compact UTF-8 JSON Lines, then measures the encoded byte count. It chooses an inclusive target between the larger of the 2 KiB minimum and the current size, and the 16 KiB maximum. It pads the final record's `details` field with exactly the remaining number of ASCII letters. Since each added letter is one UTF-8 byte, the final serialized file reaches the selected size exactly. The generator checks the final byte count is within 2–16 KiB before uploading; if the unpadded records already exceed 16 KiB, it fails instead of uploading an invalid file.
 - **Parallel file processing:** The DAG first ensures its Snowflake tables exist, then discovers JSONL files under the configured S3 prefix and filters out successful `(key, ETag)` pairs from the manifest. Airflow's dynamic task mapping (`process_file.expand(file_info=pending)`) creates one task instance per pending S3 object, so files can be processed independently and in parallel. The DAG's `max_active_tasks=8` caps its concurrent task instances at eight, while `max_active_runs=1` prevents overlapping runs of this DAG. Actual concurrency can be lower if the LocalExecutor or host has fewer available resources. Each task handles one whole file, validates its size and records, then writes accepted and rejected rows and its manifest status to Snowflake.
 - The generator is a one-shot container that writes directly to AWS S3.
