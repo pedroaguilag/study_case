@@ -211,6 +211,10 @@ tempCodeRunnerFile.py
 # Ruff stuff:
 .ruff_cache/
 
+# Local Airflow runtime data
+logs/
+plugins/__pycache__/
+
 # PyPI configuration file
 .pypirc
 
